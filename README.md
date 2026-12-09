@@ -18,6 +18,27 @@ MFlashKV lets accelerator kernels read and write 4 KiB blocks on an NVMe SSD. Ea
 
 The application owns payload memory and chooses the link for each request. Both backends accept the same descriptor array, device-side request counts and per-request status layout. Shared descriptors live in `mflashkv`. The `mflashkv::cuda` and `mflashkv::ascend` APIs supply connection setup and kernel launch on their native streams. [API and ownership](API_IOLINK.md) · [Transport design](DESIGN.md)
 
+## ROCm / Hygon DCU IBGDA validation
+
+The [two-node probe](examples/rocm/ibgda-probe/) checks GPU-initiated RDMA between Hygon BW1101 devices. Each HIP kernel issues a 4 KiB DUShmem get and verifies all 1,024 words against the remote rank's pattern. The probe uses GPU NIC handlers and disables the regular remote transport and IPC fallback.
+
+On two BW1101 nodes, both directions passed over ConnectX-7 RoCEv2 with DUShmem 3.2.5. The result covers device-to-device HBM reads. A full DCU MFlashKV backend still requires validation of remote NVMe SQ/CQ access, doorbell ordering and SSD page delivery. This probe uses GPU buffers and does not open an NVMe device.
+
+Run the probe from a Linux launcher with known SSH host keys for both nodes and a private directory visible at the same absolute path on both nodes. Each node needs the same locally available DTK Docker image, `/opt/hyhal`, GPU and RDMA devices, and permission to run the temporary Docker container. The image must provide HIP and DUShmem with IBGDA. The runtime container uses the root identity required by the tested DTK setup.
+
+```sh
+export MFLASH_IBGDA_HOST0='user@gpu-node-a'
+export MFLASH_IBGDA_HOST1='user@gpu-node-b'
+export MFLASH_IBGDA_IMAGE='local-dtk-image:tag'
+export MFLASH_IBGDA_BOOTSTRAP_IFNAME='roce0'
+export MFLASH_IBGDA_BOOTSTRAP_ADDRESS='192.0.2.10:52931' # replace with rank 0's RoCE address
+export MFLASH_IBGDA_HCA='mlx5_2:1'
+export MFLASH_IBGDA_GID_INDEX=3
+bash examples/rocm/ibgda-probe/launch-proof.sh /absolute/path/to/shared-private-directory
+```
+
+Set the interface, verbs device and GID index to values present on both hosts. Code object version 5 matches the GPU archive used in the test. Set `MFLASH_IBGDA_CODE_OBJECT_VERSION` if the installed DUShmem device library uses another version. The launcher uses key-based SSH by default and accepts `SSHPASS` from the environment if `sshpass` is available. Each run creates its own directory for compilation and rank logs. Success requires both ranks to exit zero and report GPU NIC handling, followed by `RESULT VERIFIED_ONLY_GDA`.
+
 ## SSD access while the target module is active
 
 The `mflashkv_target.ko` kernel module runs on the SSD host. It takes exclusive control of the selected NVMe controller, creates I/O queues for the initiator and exposes its control interface at `/dev/mflashkv_target`. Before takeover, unmount filesystems, disable swap on the controller and stop I/O to all its namespaces. Once the native `nvme` driver is unbound, Linux loses block-device access to those namespaces and their filesystems.

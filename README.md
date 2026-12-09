@@ -22,7 +22,7 @@ The application owns payload memory and chooses the link for each request. Both 
 
 The [two-node probe](examples/rocm/ibgda-probe/) checks GPU-initiated RDMA between Hygon BW1101 devices. Each HIP kernel issues a 4 KiB DUShmem get and verifies all 1,024 words against the remote rank's pattern. The probe uses GPU NIC handlers and disables the regular remote transport and IPC fallback.
 
-On two BW1101 nodes, both directions passed over ConnectX-7 RoCEv2 with DUShmem 3.2.5. The result covers device-to-device HBM reads. A full DCU MFlashKV backend still requires validation of remote NVMe SQ/CQ access, doorbell ordering and SSD page delivery. This probe uses GPU buffers and does not open an NVMe device.
+On two BW1101 nodes, both directions passed over ConnectX-7 RoCEv2 with DUShmem 3.2.5. The result covers device-to-device HBM reads. See the [test procedure, logs and conclusions](docs/rocm-ibgda-validation.md). A full DCU MFlashKV backend still requires validation of remote NVMe SQ/CQ access, doorbell ordering and SSD page delivery. This probe uses GPU buffers and does not open an NVMe device.
 
 Run the probe from a Linux launcher with known SSH host keys for both nodes and a private directory visible at the same absolute path on both nodes. Each node needs the same locally available DTK Docker image, `/opt/hyhal`, GPU and RDMA devices, and permission to run the temporary Docker container. The image must provide HIP and DUShmem with IBGDA. The runtime container uses the root identity required by the tested DTK setup.
 

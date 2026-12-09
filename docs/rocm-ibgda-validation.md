@@ -69,4 +69,17 @@ RANK_STATUS none 0 0
 RESULT VERIFIED_ONLY_GDA
 ```
 
-The hardware test validates the 4 KiB device-initiated HBM read in both directions. The storage-side work that remains is to confirm that the chosen DCU transport can address exported NVMe SQ, CQ and staging regions, order SQE visibility before the SSD doorbell write, and make the returned page visible to the consuming HIP kernel. The two hosts had active RoCE ports but no running MFlashKV target, so this run provides no measurement of SSD completion latency or end-to-end MFlashKV performance.
+## Why the SSD path was not tested
+
+The test scope was GPU-initiated communication between the two compute hosts. The active RoCE ports and the successful 4 KiB HBM reads validated that link. Extending the test to a real SSD requires both a storage target and a DCU initiator that can drive it.
+
+- **A dedicated NVMe target.** Neither host was running `mflashkv_target`, and no controller had been designated and authorized for takeover. The upstream Linux target requires exclusive access to the selected NVMe controller. Unbinding the native driver interrupts Linux access to all namespaces on that controller, even for a read-only test. A previously deployed test target or a designated offline test controller would provide the endpoint for the next validation. [MFlashKV target setup](../target/README.md)
+- **A DCU initiator for the exported regions.** The probe reads a peer's DUShmem symmetric allocation. MFlashKV connects to a storage target that exports the submission queue (SQ), completion queue (CQ), staging memory and NVMe doorbell registers. A DCU initiator must import the target's memory regions and access credentials, issue ordered device-side transfers against them, and check both NVMe and transport completion. The upstream CUDA and Ascend implementations provide examples of this contract. [IoLink API](../API_IOLINK.md) · [Transport design](../DESIGN.md)
+
+### First real-SSD validation
+
+1. **Submit one 4 KiB read.** Write the NVMe submission queue entry (SQE) to the exported SQ. Establish visibility of the SQE to the SSD controller before writing the **SQ-tail doorbell**. The controller then fetches the command and reads the selected SSD block.
+2. **Check controller completion.** The controller writes the page into storage-side staging and publishes a CQ entry. Match the command ID, phase and status to the request.
+3. **Verify the destination page.** Transfer the staging page to the reserved DCU HBM slot. Wait for transport completion and establish visibility to the consuming HIP kernel before checking all 4 KiB against the known block contents.
+
+The current results establish device-initiated, bidirectional HBM transfer. SSD completion latency and end-to-end MFlashKV performance require measurements after the real-SSD path passes.
